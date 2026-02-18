@@ -1,7 +1,7 @@
 # Helm Provenance and Integrity
 
 Helm has provenance tools which help chart users verify the integrity and origin
-of a package. Using industry-standard tools based on PKI, GnuPG, and well-resepected
+of a package. Using industry-standard tools based on PKI, GnuPG, and well-respected
 package managers, Helm can generate and verify signature files.
 
 **Note:**
@@ -27,10 +27,13 @@ This section describes a potential workflow for using provenance data effectivel
 
 Prerequisites:
 
-- A valid, passphrase-less PGP keypair in a binary (not ASCII-armored) format
+- A valid PGP keypair in a binary (not ASCII-armored) format
 - The `helm` command line tool
 - GnuPG command line tools (optional)
 - Keybase command line tools (optional)
+
+**NOTE:** If your PGP private key has a passphrase, you will be prompted to enter
+that passphrase for any commands that support the `--sign` option.
 
 Creating a new chart is the same as before:
 

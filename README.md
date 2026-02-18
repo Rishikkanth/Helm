@@ -30,11 +30,12 @@ Think of it like apt/yum/homebrew for Kubernetes.
 
 ## Install
 
-Binary downloads of the Alpha.5 Helm client can be found at the following links:
+Binary downloads of the Helm client can be found at the following links:
 
-- [OSX](http://storage.googleapis.com/kubernetes-helm/helm-v2.0.0-alpha.5-darwin-amd64.tar.gz)
-- [Linux](http://storage.googleapis.com/kubernetes-helm/helm-v2.0.0-alpha.5-linux-amd64.tar.gz)
-- [Linux 32-bit](http://storage.googleapis.com/kubernetes-helm/helm-v2.0.0-alpha.5-linux-386.tar.gz)
+- [OSX](https://kubernetes-helm.storage.googleapis.com/helm-v2.0.2-darwin-amd64.tar.gz)
+- [Linux](https://kubernetes-helm.storage.googleapis.com/helm-v2.0.2-linux-amd64.tar.gz)
+- [Linux 32-bit](https://kubernetes-helm.storage.googleapis.com/helm-v2.0.2-linux-386.tar.gz)
+- [Windows](https://kubernetes-helm.storage.googleapis.com/helm-v2.0.2-windows-amd64.zip)
 
 Unpack the `helm` binary and add it to your PATH and you are good to go! OS X/[Cask](https://caskroom.github.io/) users can `brew cask install helm`.
 
@@ -48,6 +49,8 @@ including installing pre-releases.
 
 - [Quick Start](docs/quickstart.md)
 - [Installing Helm](docs/install.md)
+  - [Kubernetes Distribution Notes](docs/kubernetes_distros.md)
+  - [Frequently Asked Questions](docs/install_faq.md)
 - [Using Helm](docs/using_helm.md)
 - [Developing Charts](docs/charts.md)
 	- [Chart Lifecycle Hooks](docs/charts_hooks.md)
@@ -55,6 +58,21 @@ including installing pre-releases.
 	- [Chart Repository Guide](docs/chart_repository.md)
 	- [Syncing your Chart Repository](docs/chart_repository_sync_example.md)
 	- [Signing Charts](docs/provenance.md)
+- [Chart Template Developer's Guide](docs/chart_template_guide/index.md)
+  - [Getting Started with Templates](docs/chart_template_guide/getting_started.md)
+  - [Built-in Objects](docs/chart_template_guide/builtin_objects.md)
+  - [Values Files](docs/chart_template_guide/values_files.md)
+  - [Functions and Pipelines](docs/chart_template_guide/functions_and_pipelines.md)
+  - [Flow Control (if/else, with, range, whitespace management)](docs/chart_template_guide/control_structures.md)
+  - [Variables](docs/chart_template_guide/variables.md)
+  - [Named Templates (Partials)](docs/chart_template_guide/named_templates.md)
+  - [Accessing Files Inside Templates](docs/chart_template_guide/accessing_files.md)
+  - [Creating a NOTES.txt File](docs/chart_template_guide/notes_files.md)
+  - [Subcharts and Global Values](docs/chart_template_guide/subcharts_and_globals.md)
+  - [Debugging Templates](docs/chart_template_guide/debugging.md)
+  - [Wrapping Up](docs/chart_template_guide/wrapping_up.md)
+  - [Appendix A: YAML Techniques](docs/chart_template_guide/yaml_techniques.md)
+  - [Appendix B: Go Data Types](docs/chart_template_guide/data_types.md)
 - [Architecture](docs/architecture.md)
 - [Developers](docs/developers.md)
 - [History](docs/history.md)

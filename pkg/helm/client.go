@@ -89,18 +89,18 @@ func (h *Client) InstallRelease(chstr, ns string, opts ...InstallOption) (*rls.I
 
 // DeleteRelease uninstalls a named release and returns the response.
 func (h *Client) DeleteRelease(rlsName string, opts ...DeleteOption) (*rls.UninstallReleaseResponse, error) {
+	// apply the uninstall options
+	for _, opt := range opts {
+		opt(&h.opts)
+	}
+
 	if h.opts.dryRun {
 		// In the dry run case, just see if the release exists
-		r, err := h.ReleaseContent(rlsName, nil)
+		r, err := h.ReleaseContent(rlsName)
 		if err != nil {
 			return &rls.UninstallReleaseResponse{}, err
 		}
 		return &rls.UninstallReleaseResponse{Release: r.Release}, nil
-	}
-
-	// apply the uninstall options
-	for _, opt := range opts {
-		opt(&h.opts)
 	}
 
 	req := &h.opts.uninstallReq
@@ -132,6 +132,7 @@ func (h *Client) UpdateRelease(rlsName string, chstr string, opts ...UpdateOptio
 	req.Chart = chart
 	req.DryRun = h.opts.dryRun
 	req.Name = rlsName
+	req.DisableHooks = h.opts.disableHooks
 	ctx := NewContext()
 
 	if h.opts.before != nil {

@@ -18,6 +18,7 @@ package kube // import "k8s.io/helm/pkg/kube"
 
 import (
 	"bytes"
+	goerrors "errors"
 	"fmt"
 	"io"
 	"log"
@@ -27,10 +28,9 @@ import (
 
 	"k8s.io/kubernetes/pkg/api"
 	"k8s.io/kubernetes/pkg/api/errors"
-	"k8s.io/kubernetes/pkg/api/unversioned"
 	"k8s.io/kubernetes/pkg/apimachinery/registered"
 	"k8s.io/kubernetes/pkg/apis/batch"
-	unversionedclient "k8s.io/kubernetes/pkg/client/unversioned"
+	"k8s.io/kubernetes/pkg/client/unversioned"
 	"k8s.io/kubernetes/pkg/client/unversioned/clientcmd"
 	"k8s.io/kubernetes/pkg/kubectl"
 	cmdutil "k8s.io/kubernetes/pkg/kubectl/cmd/util"
@@ -41,15 +41,26 @@ import (
 	"k8s.io/kubernetes/pkg/watch"
 )
 
+// ErrNoObjectsVisited indicates that during a visit operation, no matching objects were found.
+var ErrNoObjectsVisited = goerrors.New("no objects visited")
+
 // Client represents a client capable of communicating with the Kubernetes API.
 type Client struct {
 	*cmdutil.Factory
+	// IncludeThirdPartyAPIs indicates whether to load "dynamic" APIs.
+	//
+	// This requires additional calls to the Kubernetes API server, and these calls
+	// are not supported by all versions. Additionally, during testing, initializing
+	// a client will still attempt to contact a live server. In these situations,
+	// this flag may need to be disabled.
+	IncludeThirdPartyAPIs bool
 }
 
 // New create a new Client
 func New(config clientcmd.ClientConfig) *Client {
 	return &Client{
-		Factory: cmdutil.NewFactory(config),
+		Factory:               cmdutil.NewFactory(config),
+		IncludeThirdPartyAPIs: true,
 	}
 }
 
@@ -71,7 +82,7 @@ func (e ErrAlreadyExists) Error() string {
 // means it can't satisfy an interface's method requirement. In order to ensure
 // that an implementation of environment.KubeClient can access the raw API client,
 // it is necessary to add this method.
-func (c *Client) APIClient() (unversionedclient.Interface, error) {
+func (c *Client) APIClient() (unversioned.Interface, error) {
 	return c.Client()
 }
 
@@ -83,6 +94,15 @@ func (c *Client) Create(namespace string, reader io.Reader) error {
 		return err
 	}
 	return perform(c, namespace, reader, createResource)
+}
+
+func (c *Client) newBuilder(namespace string, reader io.Reader) *resource.Builder {
+	return c.NewBuilder(c.IncludeThirdPartyAPIs).
+		ContinueOnError().
+		NamespaceParam(namespace).
+		DefaultNamespace().
+		Stream(reader, "").
+		Flatten()
 }
 
 // Get gets kubernetes resources as pretty printed string
@@ -145,56 +165,42 @@ func (c *Client) Get(namespace string, reader io.Reader) (string, error) {
 //
 // Namespace will set the namespaces
 func (c *Client) Update(namespace string, currentReader, targetReader io.Reader) error {
-	current := c.NewBuilder(includeThirdPartyAPIs).
-		ContinueOnError().
-		NamespaceParam(namespace).
-		DefaultNamespace().
-		Stream(currentReader, "").
-		Flatten().
-		Do()
-
-	target := c.NewBuilder(includeThirdPartyAPIs).
-		ContinueOnError().
-		NamespaceParam(namespace).
-		DefaultNamespace().
-		Stream(targetReader, "").
-		Flatten().
-		Do()
-
-	currentInfos, err := current.Infos()
+	currentInfos, err := c.newBuilder(namespace, currentReader).Do().Infos()
 	if err != nil {
-		return err
+		return fmt.Errorf("failed decoding reader into objects: %s", err)
+	}
+
+	target := c.newBuilder(namespace, targetReader).Do()
+	if target.Err() != nil {
+		return fmt.Errorf("failed decoding reader into objects: %s", target.Err())
 	}
 
 	targetInfos := []*resource.Info{}
 	updateErrors := []string{}
 
 	err = target.Visit(func(info *resource.Info, err error) error {
-
 		targetInfos = append(targetInfos, info)
 		if err != nil {
 			return err
 		}
-		resourceName := info.Name
-		resourceKind := info.Mapping.GroupVersionKind.Kind
 
 		helper := resource.NewHelper(info.Client, info.Mapping)
-		if _, err := helper.Get(info.Namespace, resourceName, info.Export); err != nil {
+		if _, err := helper.Get(info.Namespace, info.Name, info.Export); err != nil {
 			if !errors.IsNotFound(err) {
 				return fmt.Errorf("Could not get information about the resource: err: %s", err)
 			}
 
 			// Since the resource does not exist, create it.
 			if err := createResource(info); err != nil {
-				return err
+				return fmt.Errorf("failed to create resource: %s", err)
 			}
 
 			kind := info.Mapping.GroupVersionKind.Kind
-			log.Printf("Created a new %s called %s\n", kind, resourceName)
+			log.Printf("Created a new %s called %s\n", kind, info.Name)
 			return nil
 		}
 
-		currentObj, err := getCurrentObject(resourceName, resourceKind, currentInfos)
+		currentObj, err := getCurrentObject(info, currentInfos)
 		if err != nil {
 			return err
 		}
@@ -203,7 +209,7 @@ func (c *Client) Update(namespace string, currentReader, targetReader io.Reader)
 			if alreadyExistErr, ok := err.(ErrAlreadyExists); ok {
 				log.Printf(alreadyExistErr.errorMsg)
 			} else {
-				log.Printf("error updating the resource %s:\n\t %v", resourceName, err)
+				log.Printf("error updating the resource %s:\n\t %v", info.Name, err)
 				updateErrors = append(updateErrors, err.Error())
 			}
 		}
@@ -211,17 +217,13 @@ func (c *Client) Update(namespace string, currentReader, targetReader io.Reader)
 		return nil
 	})
 
-	deleteUnwantedResources(currentInfos, targetInfos)
-
 	if err != nil {
 		return err
 	} else if len(updateErrors) != 0 {
 		return fmt.Errorf(strings.Join(updateErrors, " && "))
-
 	}
-
+	deleteUnwantedResources(currentInfos, targetInfos)
 	return nil
-
 }
 
 // Delete deletes kubernetes resources from an io.reader
@@ -253,7 +255,6 @@ func skipIfNotFound(err error) error {
 		log.Printf("%v", err)
 		return nil
 	}
-
 	return err
 }
 
@@ -275,39 +276,18 @@ func (c *Client) WatchUntilReady(namespace string, reader io.Reader) error {
 	return perform(c, namespace, reader, watchUntilReady)
 }
 
-const includeThirdPartyAPIs = false
-
 func perform(c *Client, namespace string, reader io.Reader, fn ResourceActorFunc) error {
-	r := c.NewBuilder(includeThirdPartyAPIs).
-		ContinueOnError().
-		NamespaceParam(namespace).
-		DefaultNamespace().
-		Stream(reader, "").
-		Flatten().
-		Do()
-
-	if r.Err() != nil {
-		return r.Err()
+	infos, err := c.newBuilder(namespace, reader).Do().Infos()
+	switch {
+	case err != nil:
+		return err
+	case len(infos) == 0:
+		return ErrNoObjectsVisited
 	}
-
-	count := 0
-	err := r.Visit(func(info *resource.Info, err error) error {
-		if err != nil {
+	for _, info := range infos {
+		if err := fn(info); err != nil {
 			return err
 		}
-		err = fn(info)
-
-		if err == nil {
-			count++
-		}
-		return err
-	})
-
-	if err != nil {
-		return err
-	}
-	if count == 0 {
-		return fmt.Errorf("no objects visited")
 	}
 	return nil
 }
@@ -439,13 +419,7 @@ func (c *Client) ensureNamespace(namespace string) error {
 
 func deleteUnwantedResources(currentInfos, targetInfos []*resource.Info) {
 	for _, cInfo := range currentInfos {
-		found := false
-		for _, m := range targetInfos {
-			if m.Name == cInfo.Name {
-				found = true
-			}
-		}
-		if !found {
+		if _, ok := findMatchingInfo(cInfo, targetInfos); !ok {
 			log.Printf("Deleting %s...", cInfo.Name)
 			if err := deleteResource(cInfo); err != nil {
 				log.Printf("Failed to delete %s, err: %s", cInfo.Name, err)
@@ -454,20 +428,24 @@ func deleteUnwantedResources(currentInfos, targetInfos []*resource.Info) {
 	}
 }
 
-func getCurrentObject(targetName, targetKind string, infos []*resource.Info) (runtime.Object, error) {
-	var curr *resource.Info
-	for _, currInfo := range infos {
-		currKind := currInfo.Mapping.GroupVersionKind.Kind
-		if currInfo.Name == targetName && currKind == targetKind {
-			curr = currInfo
+func getCurrentObject(target *resource.Info, infos []*resource.Info) (runtime.Object, error) {
+	if found, ok := findMatchingInfo(target, infos); ok {
+		return found.Mapping.ConvertToVersion(found.Object, found.Mapping.GroupVersionKind.GroupVersion())
+	}
+	return nil, fmt.Errorf("No resource with the name %s found.", target.Name)
+}
+
+// isMatchingInfo returns true if infos match on Name and Kind.
+func isMatchingInfo(a, b *resource.Info) bool {
+	return a.Name == b.Name && a.Mapping.GroupVersionKind.Kind == b.Mapping.GroupVersionKind.Kind
+}
+
+// findMatchingInfo returns the first object that matches target.
+func findMatchingInfo(target *resource.Info, infos []*resource.Info) (*resource.Info, bool) {
+	for _, info := range infos {
+		if isMatchingInfo(target, info) {
+			return info, true
 		}
 	}
-
-	if curr == nil {
-		return nil, fmt.Errorf("No resource with the name %s found.", targetName)
-	}
-
-	encoder := api.Codecs.LegacyCodec(registered.EnabledVersions()...)
-	defaultVersion := unversioned.GroupVersion{}
-	return resource.AsVersionedObject([]*resource.Info{curr}, false, defaultVersion, encoder)
+	return nil, false
 }

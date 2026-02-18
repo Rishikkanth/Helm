@@ -18,16 +18,18 @@ package main // import "k8s.io/helm/cmd/tiller"
 
 import (
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
 
 	"github.com/spf13/cobra"
-	"google.golang.org/grpc"
 
-	"k8s.io/helm/cmd/tiller/environment"
+	"k8s.io/helm/pkg/proto/hapi/services"
 	"k8s.io/helm/pkg/storage"
 	"k8s.io/helm/pkg/storage/driver"
+	"k8s.io/helm/pkg/tiller"
+	"k8s.io/helm/pkg/tiller/environment"
 )
 
 const (
@@ -38,7 +40,7 @@ const (
 // rootServer is the root gRPC server.
 //
 // Each gRPC service registers itself to this server during init().
-var rootServer = grpc.NewServer()
+var rootServer = tiller.NewServer()
 
 // env is the default environment.
 //
@@ -68,6 +70,8 @@ var rootCommand = &cobra.Command{
 }
 
 func main() {
+	log.SetFlags(log.Flags() | log.Lshortfile)
+
 	p := rootCommand.PersistentFlags()
 	p.StringVarP(&grpcAddr, "listen", "l", ":44134", "address:port to listen on")
 	p.StringVar(&store, "storage", storageConfigMap, "storage driver to use. One of 'configmap' or 'memory'")
@@ -104,6 +108,8 @@ func start(c *cobra.Command, args []string) {
 	srvErrCh := make(chan error)
 	probeErrCh := make(chan error)
 	go func() {
+		svc := tiller.NewReleaseServer(env)
+		services.RegisterReleaseServiceServer(rootServer, svc)
 		if err := rootServer.Serve(lstn); err != nil {
 			srvErrCh <- err
 		}
